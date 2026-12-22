@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, HelpCircle, Home, RotateCcw, Settings, Shuffle, Volume2, VolumeX } from 'lucide-react'
 import './App.css'
-import { buildRandomBoard, canPlace, countHits, isHit, keyOf, SHIP_SIZES, type PlayerBoard, type Point, type Seal } from './game'
+import { buildRandomBoard, canPlace, countHits, isHit, keyOf, type PlayerBoard, type Point, type Seal } from './game'
 import { SealIllustration } from './Seal'
 
 type Screen = 'home' | 'placement' | 'handover' | 'search' | 'winner' | 'rules' | 'settings'
@@ -25,7 +25,7 @@ export function App() {
     { seals: [], shots: [] }, { seals: [], shots: [] },
   ])
   const [activePlayer, setActivePlayer] = useState<0 | 1>(0)
-  const [selectedSizeIndex, setSelectedSizeIndex] = useState(0)
+  const [selectedSealId, setSelectedSealId] = useState<number | null>(null)
   const [orientation, setOrientation] = useState<'horizontal' | 'vertical'>('horizontal')
   const [hoverCell, setHoverCell] = useState<Point | null>(null)
   const [message, setMessage] = useState('')
@@ -35,13 +35,14 @@ export function App() {
 
   useEffect(() => { localStorage.setItem('robben-settings', JSON.stringify(settings)) }, [settings])
 
-  const allPlaced = boards[0].seals.length === 6 && boards[1].seals.length === 6
   const playerNames: [string, string] = [settings.player1, settings.player2]
 
   function playTone(kind: 'hit' | 'miss' | 'start') {
     if (!settings.sound) return
     try {
-      const context = new AudioContext()
+      const AudioContextClass = window.AudioContext ?? (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!AudioContextClass) return
+      const context = new AudioContextClass()
       const oscillator = context.createOscillator()
       const gain = context.createGain()
       oscillator.connect(gain); gain.connect(context.destination)
@@ -50,42 +51,120 @@ export function App() {
       gain.gain.setValueAtTime(0.12, context.currentTime)
       gain.gain.exponentialRampToValueAtTime(0.01, context.currentTime + (kind === 'hit' ? 0.25 : 0.18))
       oscillator.start(); oscillator.stop(context.currentTime + (kind === 'hit' ? 0.25 : 0.18))
+      oscillator.addEventListener('ended', () => void context.close(), { once: true })
     } catch { /* Audio is optional */ }
   }
 
   function resetGame() {
-    setBoards([{ seals: [], shots: [] }, { seals: [], shots: [] }])
-    setPlacingPlayer(0); setActivePlayer(0); setSelectedSizeIndex(0); setOrientation('horizontal'); setHoverCell(null); setPendingShot(null); setMessage(''); setScreen('placement')
+    const player1Seals = buildRandomBoard(settings.boardSize)
+    const player2Seals = buildRandomBoard(settings.boardSize)
+    setBoards([
+      { seals: player1Seals, shots: [] },
+      { seals: player2Seals, shots: [] },
+    ])
+    setPlacingPlayer(0)
+    setActivePlayer(0)
+    setSelectedSealId(null)
+    setOrientation('horizontal')
+    setHoverCell(null)
+    setPendingShot(null)
+    setMessage('Alle sechs Robben liegen bereits auf dem Feld. Tippe eine Robbe an und verschiebe sie.')
+    setScreen('placement')
   }
 
   function randomPlace(player: 0 | 1) {
     const seals = buildRandomBoard(settings.boardSize)
     setBoards((previous) => previous.map((board, index) => index === player ? { ...board, seals } : board) as [PlayerBoard, PlayerBoard])
-    setSelectedSizeIndex(6); setHoverCell(null)
-    setMessage(seals.length === 6 ? 'Die Robben wurden zufällig versteckt!' : 'Die Zufallsplatzierung konnte nicht abgeschlossen werden. Bitte versuche es erneut.')
+    setSelectedSealId(null)
+    setHoverCell(null)
+    setMessage(seals.length === 6 ? 'Die sechs Robben wurden neu verteilt!' : 'Die Zufallsplatzierung konnte nicht abgeschlossen werden.')
   }
 
   function previewCells(point: Point): Point[] {
-    const size = SHIP_SIZES[selectedSizeIndex]
-    if (!size) return []
-    return Array.from({ length: size }, (_, offset) => ({ row: point.row + (orientation === 'vertical' ? offset : 0), col: point.col + (orientation === 'horizontal' ? offset : 0) }))
+    const selected = boards[placingPlayer].seals.find((seal) => seal.id === selectedSealId)
+    if (!selected) return []
+    return Array.from({ length: selected.size }, (_, offset) => ({
+      row: point.row + (orientation === 'vertical' ? offset : 0),
+      col: point.col + (orientation === 'horizontal' ? offset : 0),
+    }))
   }
 
+  const selectedSeal = boards[placingPlayer].seals.find((seal) => seal.id === selectedSealId)
   const preview = hoverCell ? previewCells(hoverCell) : []
-  const previewValid = preview.length > 0 && canPlace(preview, settings.boardSize, boards[placingPlayer].seals)
+  const previewValid = selectedSeal
+    ? preview.length > 0 && canPlace(preview, settings.boardSize, boards[placingPlayer].seals.filter((seal) => seal.id !== selectedSealId))
+    : false
 
   function placeSeal(point: Point) {
-    const size = SHIP_SIZES[selectedSizeIndex]
-    if (!size) return
-    const cells = previewCells(point)
-    if (!canPlace(cells, settings.boardSize, boards[placingPlayer].seals)) { setMessage('Das passt hier nicht – Robben dürfen sich nicht überschneiden.'); return }
+    const board = boards[placingPlayer]
+
+    if (selectedSealId !== null) {
+      const cells = previewCells(point)
+      const selected = board.seals.find((seal) => seal.id === selectedSealId)
+      if (!selected) { setSelectedSealId(null); return }
+      const otherSeals = board.seals.filter((seal) => seal.id !== selectedSealId)
+      if (!canPlace(cells, settings.boardSize, otherSeals)) {
+        setMessage('Hier ist kein Platz – Robbe nicht verschoben.')
+        return
+      }
+      setBoards((previous) => {
+        const next = previous.map((item) => ({ ...item, seals: [...item.seals], shots: [...item.shots] })) as [PlayerBoard, PlayerBoard]
+        next[placingPlayer].seals = next[placingPlayer].seals.map((seal) => seal.id === selectedSealId ? { ...seal, cells } : seal)
+        return next
+      })
+      setSelectedSealId(null)
+      setHoverCell(null)
+      setMessage('Die Robbe wurde verschoben!')
+      return
+    }
+
+    const clickedSeal = board.seals.find((seal) => seal.cells.some((cell) => cell.row === point.row && cell.col === point.col))
+    if (!clickedSeal) {
+      setMessage('Tippe zuerst auf eine Robbe und danach auf ein neues Feld.')
+      return
+    }
+
+    setSelectedSealId(clickedSeal.id)
+    setOrientation(clickedSeal.cells.length > 1
+      ? clickedSeal.cells[1].row !== clickedSeal.cells[0].row ? 'vertical' : 'horizontal'
+      : 'horizontal')
+    setHoverCell(clickedSeal.cells[0])
+    setMessage(`Robbe mit ${clickedSeal.size} Feld${clickedSeal.size === 1 ? '' : 'ern'} ausgewählt. Verschieben oder drehen!`)
+  }
+
+  function rotateSelected() {
+    if (selectedSealId === null) {
+      setMessage('Tippe zuerst eine Robbe auf dem Spielfeld an.')
+      return
+    }
+    const selected = boards[placingPlayer].seals.find((seal) => seal.id === selectedSealId)
+    if (!selected) return
+    if (selected.size === 1) {
+      setMessage('Eine einzelne Robbe benötigt keine Drehung.')
+      return
+    }
+
+    const nextOrientation = orientation === 'horizontal' ? 'vertical' : 'horizontal'
+    const anchor = selected.cells[0]
+    const cells = Array.from({ length: selected.size }, (_, offset) => ({
+      row: anchor.row + (nextOrientation === 'vertical' ? offset : 0),
+      col: anchor.col + (nextOrientation === 'horizontal' ? offset : 0),
+    }))
+    const otherSeals = boards[placingPlayer].seals.filter((seal) => seal.id !== selectedSealId)
+
+    if (!canPlace(cells, settings.boardSize, otherSeals)) {
+      setMessage('Die Robbe passt dort gedreht nicht hin.')
+      return
+    }
+
     setBoards((previous) => {
-      const next = previous.map((board) => ({ ...board, seals: [...board.seals], shots: [...board.shots] })) as [PlayerBoard, PlayerBoard]
-      next[placingPlayer].seals.push({ id: selectedSizeIndex, size, cells })
+      const next = previous.map((item) => ({ ...item, seals: [...item.seals], shots: [...item.shots] })) as [PlayerBoard, PlayerBoard]
+      next[placingPlayer].seals = next[placingPlayer].seals.map((seal) => seal.id === selectedSealId ? { ...seal, cells } : seal)
       return next
     })
-    setMessage('Prima, eine Robbe ist versteckt!')
-    setHoverCell(null)
+    setOrientation(nextOrientation)
+    setHoverCell(anchor)
+    setMessage('Die Robbe wurde gedreht!')
   }
 
   function finishPlacement() {
@@ -144,7 +223,18 @@ export function App() {
         <div className="seal-hero"><SealIllustration/></div>
         <h1>🦭 Robben-Rallye</h1>
         <p className="subtitle">Finde alle Robben deines Gegners!</p>
-        <button className="primary-button" onClick={() => { resetGame(); playTone('start') }}>Spiel starten</button>
+        <div className="home-player-names">
+          <label><span>Spieler 1</span><input value={settings.player1} maxLength={18} autoComplete="nickname" onChange={(e) => setSettings({ ...settings, player1: e.target.value })}/></label>
+          <label><span>Spieler 2</span><input value={settings.player2} maxLength={18} autoComplete="nickname" onChange={(e) => setSettings({ ...settings, player2: e.target.value })}/></label>
+        </div>
+        <button className="primary-button" onClick={() => {
+          setSettings((current) => ({
+            ...current,
+            player1: current.player1.trim() || 'Spieler 1',
+            player2: current.player2.trim() || 'Spieler 2',
+          }))
+          resetGame(); playTone('start')
+        }}>Spiel starten</button>
         <div className="secondary-row">
           <button className="soft-button" onClick={() => setScreen('rules')}><HelpCircle size={20}/> Spielregeln</button>
           <button className="soft-button" onClick={() => setScreen('settings')}><Settings size={20}/> Einstellungen</button>
@@ -186,12 +276,11 @@ export function App() {
 
   if (screen === 'placement') {
     const board = boards[placingPlayer]
-    const remainingIndex = board.seals.length
     return (
-      <main className="app-shell game-screen"><header className="topbar"><div><span>Robben verstecken</span><h2>{playerNames[placingPlayer]}</h2></div><strong>{board.seals.length}/6</strong></header>
-        <section className="game-panel"><Board boardSize={settings.boardSize} mode="placement" seals={board.seals} shots={[]} preview={preview} previewValid={previewValid} onHover={setHoverCell} onCell={placeSeal}/>
-          <div className="placement-controls"><div className="seal-picker">{SHIP_SIZES.map((size, index) => board.seals.some((seal) => seal.id === index) ? null : <button key={index} className={selectedSizeIndex === index ? 'selected' : ''} onClick={() => setSelectedSizeIndex(index)}><span>🦭</span>{size}</button>)}</div><button className="turn-button" onClick={() => setOrientation((value) => value === 'horizontal' ? 'vertical' : 'horizontal')}>Richtung: {orientation === 'horizontal' ? 'Waagerecht' : 'Senkrecht'}</button></div>
-          <p className="game-message">{message || (allPlaced ? 'Beide Teams sind bereit!' : remainingIndex < 6 ? `${6 - remainingIndex} Robbe(n) übrig` : 'Alle Robben sind bereit!')}</p><div className="action-row"><button className="soft-button" onClick={() => randomPlace(placingPlayer)}><Shuffle size={19}/> Zufällig platzieren</button><button className="primary-button small" disabled={board.seals.length !== 6} onClick={finishPlacement}>Fertig</button></div>
+      <main className="app-shell game-screen"><header className="topbar game-topbar"><div><span>Robben verstecken</span><h2>{playerNames[placingPlayer]}</h2></div></header>
+        <section className="game-panel"><Board boardSize={settings.boardSize} mode="placement" seals={board.seals} shots={[]} preview={preview} previewValid={previewValid} selectedSealId={selectedSealId} onHover={setHoverCell} onCell={placeSeal}/>
+          <div className="placement-controls"><div className="seal-picker">{board.seals.map((seal) => <button key={seal.id} className={selectedSealId === seal.id ? 'selected' : ''} onClick={() => { setSelectedSealId(seal.id); setOrientation(seal.cells.length > 1 ? seal.cells[1].row !== seal.cells[0].row ? 'vertical' : 'horizontal' : 'horizontal'); setHoverCell(seal.cells[0]); setMessage(`Robbe mit ${seal.size} Feld${seal.size === 1 ? '' : 'ern'} ausgewählt.`) }}><span>🦭</span>{seal.size}</button>)}</div><button className="turn-button" onClick={rotateSelected}>Robbe drehen</button></div>
+          <p className="game-message">{message || 'Alle sechs Robben sind bereit!'}</p><div className="action-row"><button className="soft-button" onClick={() => randomPlace(placingPlayer)}><Shuffle size={19}/> Neu verteilen</button><button className="primary-button small" onClick={finishPlacement}>Fertig</button></div>
         </section>
       </main>
     )
@@ -201,7 +290,7 @@ export function App() {
     const defender: 0 | 1 = activePlayer === 0 ? 1 : 0
     const defenderBoard = boards[defender]
     return (
-      <main className="app-shell game-screen"><header className="topbar"><div><span>{playerNames[activePlayer]} ist am Zug</span><h2>Robben-Jagd</h2></div><strong>{countHits(defenderBoard.seals, defenderBoard.shots)}/{defenderBoard.seals.reduce((sum, seal) => sum + seal.size, 0)}</strong></header>
+      <main className="app-shell game-screen"><header className="topbar game-topbar"><div><span>{playerNames[activePlayer]} ist am Zug</span><h2>Robben-Jagd</h2></div><strong>{countHits(defenderBoard.seals, defenderBoard.shots)}/{defenderBoard.seals.reduce((sum, seal) => sum + seal.size, 0)}</strong></header>
         <section className="game-panel"><Board boardSize={settings.boardSize} mode="search" seals={defenderBoard.seals} shots={defenderBoard.shots} preview={[]} previewValid={false} onHover={() => undefined} onCell={shoot} activeShot={pendingShot?.point ?? null}/>
           {pendingShot ? <div className={`shot-result ${pendingShot.result}`}><SealIllustration/><h2>{message}</h2><button className="primary-button" onClick={continueSearch}>Handy weitergeben</button></div> : <p className="game-message">Suche ein Feld auf dem Meer aus.</p>}
         </section>
@@ -212,13 +301,18 @@ export function App() {
   return null
 }
 
-type BoardProps = { boardSize: number; mode: 'placement' | 'search'; seals: Seal[]; shots: Point[]; preview: Point[]; previewValid: boolean; onHover: (point: Point | null) => void; onCell: (point: Point) => void; activeShot?: Point | null }
+type BoardProps = { boardSize: number; mode: 'placement' | 'search'; seals: Seal[]; shots: Point[]; preview: Point[]; previewValid: boolean; selectedSealId?: number | null; onHover: (point: Point | null) => void; onCell: (point: Point) => void; activeShot?: Point | null }
 
-function Board({ boardSize, mode, seals, shots, preview, previewValid, onHover, onCell, activeShot }: BoardProps) {
+function Board({ boardSize, mode, seals, shots, preview, previewValid, selectedSealId = null, onHover, onCell, activeShot }: BoardProps) {
   const occupied = new Set(seals.flatMap((seal) => seal.cells.map(keyOf)))
   const shotKeys = new Set(shots.map(keyOf))
   const previewKeys = new Set(preview.map(keyOf))
-  return <div className="board" style={{ gridTemplateColumns: `repeat(${boardSize}, 1fr)` }}>{Array.from({ length: boardSize * boardSize }, (_, index) => { const point = { row: Math.floor(index / boardSize), col: index % boardSize }; const key = keyOf(point); const placed = occupied.has(key); const shot = shotKeys.has(key); const active = activeShot && keyOf(activeShot) === key; const previewed = previewKeys.has(key); return <button key={key} className={`cell ${placed && mode === 'placement' ? 'placed' : ''} ${shot ? 'shot' : ''} ${shot && placed ? 'hit' : ''} ${previewed ? previewValid ? 'preview-valid' : 'preview-invalid' : ''} ${active ? 'active-shot' : ''}`} onMouseEnter={() => onHover(point)} onMouseLeave={() => onHover(null)} onClick={() => onCell(point)} aria-label={`Feld ${point.row + 1}, ${point.col + 1}`}>{shot && placed ? <span className="seal-hit">🦭</span> : shot ? <span className="bubble">○</span> : placed && mode === 'placement' ? <span className="seal-mini">🦭</span> : null}</button> })}</div>
+  const selectedSeal = selectedSealId === null ? null : seals.find((seal) => seal.id === selectedSealId)
+  const selectedKeys = new Set(selectedSeal?.cells.map(keyOf) ?? [])
+  return <div className="board" style={{
+    gridTemplateColumns: `repeat(${boardSize}, minmax(0, 1fr))`,
+    gridTemplateRows: `repeat(${boardSize}, minmax(0, 1fr))`,
+  }}>{Array.from({ length: boardSize * boardSize }, (_, index) => { const point = { row: Math.floor(index / boardSize), col: index % boardSize }; const key = keyOf(point); const placed = occupied.has(key); const selected = selectedKeys.has(key); const shot = shotKeys.has(key); const active = activeShot && keyOf(activeShot) === key; const previewed = previewKeys.has(key); return <button key={key} className={`cell ${placed && mode === 'placement' ? 'placed' : ''} ${selected ? 'selected-seal' : ''} ${shot ? 'shot' : ''} ${shot && placed ? 'hit' : ''} ${previewed ? previewValid ? 'preview-valid' : 'preview-invalid' : ''} ${active ? 'active-shot' : ''}`} onMouseEnter={() => onHover(point)} onMouseLeave={() => onHover(null)} onClick={() => onCell(point)} aria-label={`Feld ${point.row + 1}, ${point.col + 1}`}>{shot && placed ? <span className="seal-hit">🦭</span> : shot ? <span className="bubble">○</span> : placed && mode === 'placement' ? <span className="seal-mini">🦭</span> : null}</button> })}</div>
 }
 
 export default App

@@ -1,3 +1,33 @@
+:root {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  overscroll-behavior: none;
+}
+
+body {
+  margin: 0;
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+  touch-action: manipulation;
+}
+
+button,
+input,
+select {
+  font-size: 16px;
+}
+
+button {
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
 .counter {
   font-size: 16px;
   padding: 5px 10px;
@@ -421,18 +451,25 @@
   margin: 0 auto;
 }
 .board {
-  width: 100%;
-  max-height: 62svh;
-  aspect-ratio: 1;
-  display: grid;
+  display: grid !important;
+  grid-auto-flow: row;
+  width: 364px !important;
+  height: 364px !important;
+  max-width: 364px !important;
+  max-height: 364px !important;
+  aspect-ratio: 1 / 1;
   gap: 3px;
-  background: #76cbd1;
+  grid-auto-rows: 1fr;
+  grid-auto-columns: 1fr;
   border: 8px solid #76cbd1;
   border-radius: 22px;
-  box-shadow: 0 14px 30px rgba(45, 137, 153, .18);
   box-sizing: border-box;
+  margin-inline: auto;
 }
+
 .cell {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   min-width: 0;
   min-height: 0;
   padding: 0;
@@ -444,25 +481,26 @@
   place-items: center;
   font-size: clamp(11px, 4vw, 20px);
   cursor: pointer;
-  touch-action: manipulation;
+
+  &.placed,
+  &.preview-valid {
+    background: #9fd6d2;
+  }
+  &.preview-invalid {
+    background: #ffc9c9;
+  }
+  &.shot {
+    background: #9bd5dc;
+  }
+  &.hit {
+    background: #ffdca4;
+    animation: pop .35s ease;
+  }
+  &.active-shot {
+    animation: pulse .7s ease 2;
+  }
 }
-.cell.placed,
-.cell.preview-valid {
-  background: #9fd6d2;
-}
-.cell.preview-invalid {
-  background: #ffc9c9;
-}
-.cell.shot {
-  background: #9bd5dc;
-}
-.cell.hit {
-  background: #ffdca4;
-  animation: pop .35s ease;
-}
-.cell.active-shot {
-  animation: pulse .7s ease 2;
-}
+
 .seal-mini,
 .seal-hit {
   line-height: 1;
@@ -737,11 +775,119 @@
     width: 100%
   }
 }
+
+/* Start screen player names */
+.home-player-names {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 4px 0 14px;
+}
+
+.home-player-names label {
+  display: grid;
+  gap: 5px;
+  color: #527680;
+  font-size: 13px;
+  font-weight: 800;
+  text-align: left;
+}
+
+.home-player-names input {
+  width: 100%;
+  height: 48px;
+  box-sizing: border-box;
+  border: 1px solid #d2eaea;
+  border-radius: 14px;
+  padding: 0 12px;
+  background: #f8ffff;
+  color: #2b6472;
+  font: inherit;
+  text-align: center;
+}
+
+/* The board stays one fixed size on every iPhone and only the cell grid changes. */
+.board {
+  width: min(100%, 390px);
+  height: auto;
+  max-width: 390px;
+  max-height: none;
+  aspect-ratio: 1 / 1;
+  box-sizing: border-box;
+}
+
 @media (min-width: 700px) {
   .game-screen {
     max-width: 620px
   }
   .board {
     max-height: 600px
+  }
+}
+
+/* iPhone final overrides: keep game UI compact and on one screen */
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-top: max(8px, env(safe-area-inset-top));
+  padding-right: max(12px, env(safe-area-inset-right));
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+  padding-left: max(12px, env(safe-area-inset-left));
+}
+
+.topbar.game-topbar {
+  height: 52px;
+  grid-template-columns: minmax(0, 1fr) 48px;
+  text-align: left;
+  column-gap: 8px;
+}
+
+.topbar.game-topbar h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-panel {
+  max-width: 520px;
+}
+
+.board {
+  width: min(100%, 52dvh, 390px);
+  max-height: none;
+  margin-inline: auto;
+}
+
+@media (max-width: 440px) {
+  .placement-controls {
+    grid-template-columns: 1fr;
+  }
+
+  .seal-picker {
+    justify-content: center;
+  }
+
+  .turn-button {
+    width: 100%;
+  }
+
+  .action-row {
+    gap: 8px;
+  }
+}
+
+@media (max-height: 700px) {
+  .topbar.game-topbar {
+    height: 44px;
+  }
+
+  .board {
+    width: min(100%, 48dvh, 390px);
+  }
+
+  .game-message {
+    margin: 6px 0 2px;
   }
 }
