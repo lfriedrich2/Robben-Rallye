@@ -201,15 +201,32 @@ export function App() {
 
   function continueSearch() {
     if (!pendingShot) return
-    const defender: 0 | 1 = activePlayer === 0 ? 1 : 0
-    const defenderBoard = boards[defender]
-    const found = countHits(defenderBoard.seals, defenderBoard.shots)
-    if (found === defenderBoard.seals.reduce((sum, seal) => sum + seal.size, 0)) {
-      setScreen('winner'); setPendingShot(null); return
+    if (pendingShot.result === 'hit') {
+      const defender: 0 | 1 = activePlayer === 0 ? 1 : 0
+      const defenderBoard = boards[defender]
+      const found = countHits(defenderBoard.seals, defenderBoard.shots)
+      if (found === defenderBoard.seals.reduce((sum, seal) => sum + seal.size, 0)) {
+        setScreen('winner')
+      } else {
+        setMessage('Treffer! Du darfst weitersuchen.')
+      }
+      setPendingShot(null)
+      return
     }
+
     const nextPlayer: 0 | 1 = activePlayer === 0 ? 1 : 0
-    setPendingShot(null); setMessage(''); setHandoverMode('search'); setHandoverPlayer(nextPlayer); setScreen('handover')
+    setPendingShot(null)
+    setMessage('')
+    setHandoverMode('search')
+    setHandoverPlayer(nextPlayer)
+    setScreen('handover')
   }
+
+  useEffect(() => {
+    if (!pendingShot) return
+    const timeout = window.setTimeout(continueSearch, pendingShot.result === 'hit' ? 850 : 650)
+    return () => window.clearTimeout(timeout)
+  }, [pendingShot, activePlayer, boards])
 
   const winnerIndex = useMemo(() => {
     if (screen !== 'winner') return null
@@ -292,7 +309,7 @@ export function App() {
     return (
       <main className="app-shell game-screen"><header className="topbar game-topbar"><div><span>{playerNames[activePlayer]} ist am Zug</span><h2>Robben-Jagd</h2></div><strong>{countHits(defenderBoard.seals, defenderBoard.shots)}/{defenderBoard.seals.reduce((sum, seal) => sum + seal.size, 0)}</strong></header>
         <section className="game-panel"><Board boardSize={settings.boardSize} mode="search" seals={defenderBoard.seals} shots={defenderBoard.shots} preview={[]} previewValid={false} onHover={() => undefined} onCell={shoot} activeShot={pendingShot?.point ?? null}/>
-          {pendingShot ? <div className={`shot-result ${pendingShot.result}`}><SealIllustration/><h2>{message}</h2><button className="primary-button" onClick={continueSearch}>Handy weitergeben</button></div> : <p className="game-message">Suche ein Feld auf dem Meer aus.</p>}
+          {pendingShot ? <div className={`shot-result ${pendingShot.result}`}><SealIllustration/><h2>{message}</h2></div> : <p className="game-message"><strong>{playerNames[activePlayer]}</strong> ist am Zug – suche ein Feld aus.</p>}
         </section>
       </main>
     )
